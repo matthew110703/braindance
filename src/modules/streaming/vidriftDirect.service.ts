@@ -140,15 +140,26 @@ const BROWSER_HEADERS = {
   Accept:
     "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
   "Accept-Language": "en-US,en;q=0.9",
+  "Sec-Fetch-Dest": "iframe",
+  "Sec-Fetch-Mode": "navigate",
+  "Sec-Fetch-Site": "cross-site",
+  "Upgrade-Insecure-Requests": "1",
 } as const;
 
-function fetchRawHtmlHttps(url: string): Promise<{ status: number; data: string }> {
+function defaultEmbedReferer(type: "movie" | "tv", tmdbId: number): string {
+  return `https://stream-netwatch.vercel.app/watch/${type}/${tmdbId}`;
+}
+
+function fetchRawHtmlHttps(
+  url: string,
+  headers: Record<string, string> = BROWSER_HEADERS
+): Promise<{ status: number; data: string }> {
   return new Promise((resolve, reject) => {
     const req = https
       .get(
         url,
         {
-          headers: BROWSER_HEADERS,
+          headers,
           timeout: 10000,
         },
         (res) => {
@@ -169,12 +180,16 @@ function fetchRawHtmlHttps(url: string): Promise<{ status: number; data: string 
   });
 }
 
-async function fetchRawHtmlFollow(url: string, timeoutMs = 12000): Promise<{ status: number; data: string }> {
+async function fetchRawHtmlFollow(
+  url: string,
+  headers: Record<string, string> = BROWSER_HEADERS,
+  timeoutMs = 12000
+): Promise<{ status: number; data: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
-      headers: BROWSER_HEADERS,
+      headers,
       redirect: "follow",
       signal: controller.signal,
     });
@@ -183,6 +198,13 @@ async function fetchRawHtmlFollow(url: string, timeoutMs = 12000): Promise<{ sta
   } finally {
     clearTimeout(timer);
   }
+}
+
+function fetchRawHtmlWithHeaders(
+  url: string,
+  headers: Record<string, string>
+): Promise<{ status: number; data: string }> {
+  return fetchRawHtmlHttps(url, headers);
 }
 
 /**
@@ -194,13 +216,17 @@ async function fetchViaTranslateRelay(embedUrl: string): Promise<{ status: numbe
   const relayUrl =
     "https://translate.google.com/translate?sl=auto&tl=en&u=" +
     encodeURIComponent(embedUrl);
-  return fetchRawHtmlFollow(relayUrl, 15000);
+  return fetchRawHtmlFollow(relayUrl, BROWSER_HEADERS, 15000);
 }
 
-async function fetchEmbedHtml(embedUrl: string): Promise<{ status: number; data: string; via: string }> {
+async function fetchEmbedHtml(
+  embedUrl: string,
+  referer: string
+): Promise<{ status: number; data: string; via: string }> {
+  const iframeHeaders = { ...BROWSER_HEADERS, Referer: referer };
   // 1) Direct (works from residential / unblocked egress)
   try {
-    const direct = await fetchRawHtmlFollow(embedUrl);
+    const direct = await fetchRawHtmlWithHeaders(embedUrl, iframeHeaders);
     if (direct.status === 200 && /embedMeta|\/api\/orion\//.test(direct.data)) {
       return { ...direct, via: "direct" };
     }
@@ -222,7 +248,7 @@ async function fetchEmbedHtml(embedUrl: string): Promise<{ status: number; data:
 
   // 3) Legacy https.get fallback, then relay
   try {
-    const legacy = await fetchRawHtmlHttps(embedUrl);
+    const legacy = await fetchRawHtmlHttps(embedUrl, iframeHeaders);
     if (legacy.status === 200 && /embedMeta|\/api\/orion\//.test(legacy.data)) {
       return { ...legacy, via: "https.get" };
     }
@@ -259,7 +285,8 @@ export class VidriftDirectService {
       options.episode ?? 1
     );
 
-    const { status, data: html, via } = await fetchEmbedHtml(embedUrl);
+    const referer = defaultEmbedReferer(options.type, options.tmdbId);
+    const { status, data: html, via } = await fetchEmbedHtml(embedUrl, referer);
     if (status !== 200) {
       throw new ApiError(502, `Upstream error: ${status}`, [
         `via:${via}`,
