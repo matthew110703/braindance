@@ -9,6 +9,7 @@ import {
   serverIdParamSchema,
   resolveEmbedUrlSchema,
   resolveDirectStreamSchema,
+  resolvePlaybackSchema,
 } from "./streaming.schema.js";
 
 const requireAdminIfConfigured = (
@@ -50,6 +51,12 @@ router.get(
   "/direct",
   validate(resolveDirectStreamSchema),
   streamingController.resolveDirectStream
+);
+
+router.get(
+  "/playback",
+  validate(resolvePlaybackSchema),
+  streamingController.resolvePlayback
 );
 
 // Server CRUD endpoints

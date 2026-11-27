@@ -35,6 +35,24 @@ export interface ResolvedDirectStream {
   subtitles: Array<{ id: number; label: string; lang: string; url: string }>;
 }
 
+export interface VidriftPlaybackSession {
+  playbackToken: string;
+  parentHost: string;
+  sourcePath: string;
+  type: "movie" | "tv";
+  tmdbId: number;
+  season?: number;
+  episode?: number;
+}
+
+export type ResolvedPlayback =
+  | ({ resolution: "direct" } & ResolvedDirectStream)
+  | {
+      resolution: "vidrift-session";
+      session: VidriftPlaybackSession;
+      subtitles: ResolvedDirectStream["subtitles"];
+    };
+
 function maxRungHeight(rungs?: OrionRung[]): number {
   if (!Array.isArray(rungs) || rungs.length === 0) return 0;
   return Math.max(...rungs.map((r) => (typeof r.height === "number" ? r.height : 0)));
@@ -103,6 +121,63 @@ function extractStreamCandidates(html: string): DirectStreamCandidate[] {
   }
 
   return sortCandidatesByQuality(candidates);
+}
+
+function parseEmbedPlaybackSession(
+  html: string,
+  fallback: {
+    type: "movie" | "tv";
+    tmdbId: number;
+    season?: number;
+    episode?: number;
+    parentHost?: string;
+  }
+): VidriftPlaybackSession | null {
+  const match = html.match(/var embedMeta = (\{[\s\S]*?\});/);
+  if (!match?.[1]) return null;
+
+  try {
+    const meta = JSON.parse(match[1]) as {
+      playbackToken?: string;
+      parent?: string;
+      tmdbId?: string | number;
+      type?: string;
+      season?: string | number;
+      episode?: string | number;
+    };
+
+    const token = typeof meta.playbackToken === "string" ? meta.playbackToken.trim() : "";
+    if (!token) return null;
+
+    const tmdbId = Number(meta.tmdbId ?? fallback.tmdbId);
+    if (!Number.isInteger(tmdbId) || tmdbId <= 0) return null;
+
+    const type: "movie" | "tv" = meta.type === "tv" ? "tv" : "movie";
+    const season =
+      type === "tv" ? Math.max(1, Number(meta.season ?? fallback.season ?? 1)) : undefined;
+    const episode =
+      type === "tv" ? Math.max(1, Number(meta.episode ?? fallback.episode ?? 1)) : undefined;
+
+    const parentFromMeta = typeof meta.parent === "string" ? meta.parent.trim() : "";
+    const parentHost = parentFromMeta || fallback.parentHost || "stream-netwatch.vercel.app";
+
+    const sourcePath =
+      type === "tv" && season !== undefined && episode !== undefined
+        ? `tv/${tmdbId}/${season}/${episode}`
+        : `movie/${tmdbId}`;
+
+    return {
+      playbackToken: token,
+      parentHost,
+      sourcePath,
+      type,
+      tmdbId,
+      season,
+      episode,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function extractSubtitleTracks(html: string): ResolvedDirectStream["subtitles"] {
@@ -272,20 +347,30 @@ export class VidriftDirectService {
       : `${VIDRIFT_ORIGIN}/embed/movie/${tmdbId}`;
   }
 
-  async resolveDirectStream(options: {
+  async resolvePlayback(options: {
     type: "movie" | "tv";
     tmdbId: number;
     season?: number;
     episode?: number;
-  }): Promise<ResolvedDirectStream> {
-    const embedUrl = this.buildEmbedPageUrl(
-      options.type,
-      options.tmdbId,
-      options.season ?? 1,
-      options.episode ?? 1
-    );
+    referer?: string;
+    parentHost?: string;
+  }): Promise<ResolvedPlayback> {
+    const season = options.season ?? 1;
+    const episode = options.episode ?? 1;
+    const embedUrl = this.buildEmbedPageUrl(options.type, options.tmdbId, season, episode);
 
-    const referer = defaultEmbedReferer(options.type, options.tmdbId);
+    const referer =
+      options.referer?.trim() || defaultEmbedReferer(options.type, options.tmdbId);
+    const parentHost =
+      options.parentHost?.trim() ||
+      (() => {
+        try {
+          return new URL(referer).hostname;
+        } catch {
+          return "stream-netwatch.vercel.app";
+        }
+      })();
+
     const { status, data: html, via } = await fetchEmbedHtml(embedUrl, referer);
     if (status !== 200) {
       throw new ApiError(502, `Upstream error: ${status}`, [
@@ -294,21 +379,52 @@ export class VidriftDirectService {
       ]);
     }
 
+    const subtitles = extractSubtitleTracks(html);
     const candidates = extractStreamCandidates(html);
-    if (candidates.length === 0) {
-      throw new ApiError(404, "No direct stream found in upstream manifest", [
-        `via:${via}`,
-      ]);
+    if (candidates.length > 0) {
+      const best = candidates[0];
+      return {
+        resolution: "direct",
+        streamUrl: best.url,
+        alternateStreams: candidates.slice(1).map((c) => c.url),
+        source: best.source,
+        maxHeight: best.maxHeight ?? null,
+        subtitles,
+      };
     }
 
-    const best = candidates[0];
+    const session = parseEmbedPlaybackSession(html, {
+      type: options.type,
+      tmdbId: options.tmdbId,
+      season,
+      episode,
+      parentHost,
+    });
+
+    if (!session) {
+      throw new ApiError(404, "No playback session in upstream embed", [`via:${via}`]);
+    }
+
     return {
-      streamUrl: best.url,
-      alternateStreams: candidates.slice(1).map((c) => c.url),
-      source: best.source,
-      maxHeight: best.maxHeight ?? null,
-      subtitles: extractSubtitleTracks(html),
+      resolution: "vidrift-session",
+      session,
+      subtitles,
     };
+  }
+
+  async resolveDirectStream(options: {
+    type: "movie" | "tv";
+    tmdbId: number;
+    season?: number;
+    episode?: number;
+  }): Promise<ResolvedDirectStream> {
+    const resolved = await this.resolvePlayback(options);
+    if (resolved.resolution !== "direct") {
+      throw new ApiError(404, "No direct stream found in upstream manifest");
+    }
+
+    const { resolution: _resolution, ...direct } = resolved;
+    return direct;
   }
 }
 

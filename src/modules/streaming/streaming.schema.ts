@@ -94,7 +94,19 @@ export const resolveDirectStreamSchema = z.object({
   }),
 });
 
+export const resolvePlaybackSchema = z.object({
+  query: z.object({
+    type: z.enum(["movie", "tv"]),
+    tmdbId: z.coerce.number().int().positive(),
+    season: z.coerce.number().int().positive().default(1),
+    episode: z.coerce.number().int().positive().default(1),
+    referer: z.string().url().optional(),
+    parentHost: z.string().min(3).max(253).optional(),
+  }),
+});
+
 export type CreateServerBody = z.infer<typeof createServerSchema>["body"];
 export type UpdateServerBody = z.infer<typeof updateServerSchema>["body"];
 export type ResolveEmbedUrlQuery = z.infer<typeof resolveEmbedUrlSchema>["query"];
 export type ResolveDirectStreamQuery = z.infer<typeof resolveDirectStreamSchema>["query"];
+export type ResolvePlaybackQuery = z.infer<typeof resolvePlaybackSchema>["query"];

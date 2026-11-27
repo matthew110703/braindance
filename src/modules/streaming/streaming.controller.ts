@@ -7,6 +7,7 @@ import {
   UpdateServerBody,
   ResolveEmbedUrlQuery,
   ResolveDirectStreamQuery,
+  ResolvePlaybackQuery,
 } from "./streaming.schema.js";
 import { vidriftDirectService } from "./vidriftDirect.service.js";
 
@@ -91,6 +92,20 @@ export class StreamingController {
     res
       .status(200)
       .json(new ApiResponse(200, resolved, "Direct HLS stream resolved successfully"));
+  });
+
+  resolvePlayback = asyncHandler(async (req: Request, res: Response) => {
+    const query = req.query as unknown as ResolvePlaybackQuery;
+    const resolved = await vidriftDirectService.resolvePlayback({
+      type: query.type,
+      tmdbId: query.tmdbId,
+      season: query.season,
+      episode: query.episode,
+      referer: query.referer,
+      parentHost: query.parentHost,
+    });
+
+    res.status(200).json(new ApiResponse(200, resolved, "Playback resolved successfully"));
   });
 }
 
