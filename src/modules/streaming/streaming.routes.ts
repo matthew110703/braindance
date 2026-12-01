@@ -1,5 +1,6 @@
 import { Router, Request, Response, NextFunction } from "express";
 import crypto from "node:crypto";
+import { env } from "../../config/env.config.js";
 import { streamingController } from "./streaming.controller.js";
 import { validate } from "../../middleware/validate.middleware.js";
 import { ApiError } from "../../utils/apiError.js";
@@ -17,7 +18,7 @@ const requireAdminIfConfigured = (
   _res: Response,
   next: NextFunction
 ): void => {
-  const configuredAdminKey = process.env.ADMIN_API_KEY?.trim();
+  const configuredAdminKey = env.ADMIN_API_KEY?.trim();
   if (!configuredAdminKey) {
     return next();
   }

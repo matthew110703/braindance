@@ -6,7 +6,8 @@ export interface PlaybackProgressInput {
   duration: number;
   progress: number;
   id?: string | number;
-  mediaType?: "movie" | "tv";
+  mediaType?: "movie" | "tv" | "anime";
+  audioTrack?: "sub" | "dub";
   season?: number | null;
   episode?: number | null;
   timestamp?: number;
@@ -28,7 +29,8 @@ export interface IEpisodePlaybackProgress extends IPlaybackProgress {
 
 export interface HistoryItem {
   id: number;
-  media_type?: "movie" | "tv";
+  media_type?: "movie" | "tv" | "anime";
+  audioTrack?: "sub" | "dub";
   progress: IPlaybackProgress;
   episodes?: Record<string, IEpisodePlaybackProgress>;
   updatedAt: Date | string;

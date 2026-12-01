@@ -1,14 +1,25 @@
 import { Router } from "express";
 import { searchController } from "./search.controller.js";
 import { validate } from "../../middleware/validate.middleware.js";
+import { cacheControl } from "../../middleware/cacheControl.middleware.js";
 import {
   searchMultiSchema,
   searchMovieSchema,
   searchTvSchema,
   searchKeywordSchema,
+  searchFederatedSchema,
 } from "./search.schema.js";
 
 const router = Router();
+
+router.get(
+  "/federated",
+  cacheControl(120, 300),
+  validate(searchFederatedSchema),
+  searchController.searchFederated
+);
+
+router.get("/trending", cacheControl(600, 1200), searchController.getTrending);
 
 // Multi Search (Movies, TV Shows, People)
 router.get(

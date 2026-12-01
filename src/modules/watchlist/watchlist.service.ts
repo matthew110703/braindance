@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import { UserModel, IUser, IWatchlistEntry } from "../../models/user.model.js";
 import { tmdbAdapter, TMDBAdapter } from "../../adapters/tmdb.adapter.js";
+import { animeService } from "../anime/anime.service.js";
+import { withTieredCache } from "../../utils/tieredCache.util.js";
 import { TMDBMovieDetails } from "../movie/movie.types.js";
 import { TMDBTvDetails } from "../tv/tv.types.js";
 import { sanitizeResponse } from "../../utils/sanitize.util.js";
@@ -247,18 +249,34 @@ export class WatchlistService {
 
     const itemPromises = pagedEntries.map(async (entry) => {
       try {
-        const endpoint =
-          entry.media_type === "tv" ? `/tv/${entry.media_id}` : `/movie/${entry.media_id}`;
-        const details = await this.adapter.get<TMDBMovieDetails | TMDBTvDetails>(endpoint, {
-          language: query.language || "en-US",
-        });
-        const sanitized = sanitizeResponse(details);
+        if (entry.media_type === "anime") {
+          const summary = await animeService.getSummary(entry.media_id);
+          if (!summary) return null;
+          return {
+            ...summary,
+            media_type: "anime",
+          } as unknown as WatchlistHydratedItem;
+        }
+
+        const lang = query.language || "en-US";
+        const sanitized = await withTieredCache(
+          `tmdb:summary:${entry.media_type}:${entry.media_id}:${lang}`,
+          async () => {
+            const endpoint =
+              entry.media_type === "tv" ? `/tv/${entry.media_id}` : `/movie/${entry.media_id}`;
+            const details = await this.adapter.get<TMDBMovieDetails | TMDBTvDetails>(endpoint, {
+              language: lang,
+            });
+            return sanitizeResponse(details);
+          },
+          { ttlMs: 6 * 60 * 60 * 1000, persistL2: true }
+        );
         return {
           ...sanitized,
           media_type: entry.media_type,
         } as WatchlistHydratedItem;
       } catch (err) {
-        logger.warn({ err, entry }, "⚠️ Failed to hydrate watchlist item from TMDB");
+        logger.warn({ err, entry }, "⚠️ Failed to hydrate watchlist item");
         return null;
       }
     });

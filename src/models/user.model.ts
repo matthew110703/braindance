@@ -16,7 +16,7 @@ export interface IEpisodePlaybackProgress extends IPlaybackProgress {
 
 export interface IHistoryItem {
   id: number;
-  media_type?: "movie" | "tv";
+  media_type?: "movie" | "tv" | "anime";
   progress: IPlaybackProgress;
   episodes?: Record<string, IEpisodePlaybackProgress>;
   updatedAt?: Date;
@@ -25,7 +25,7 @@ export interface IHistoryItem {
 
 export interface IWatchlistEntry {
   media_id: number;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "anime";
   addedAt: Date;
 }
 
@@ -41,7 +41,7 @@ export interface IUser extends Document {
 const WatchlistEntrySchema = new Schema<IWatchlistEntry>(
   {
     media_id: { type: Number, required: true },
-    media_type: { type: String, enum: ["movie", "tv"], default: "movie" },
+    media_type: { type: String, enum: ["movie", "tv", "anime"], default: "movie" },
     addedAt: { type: Date, default: Date.now },
   },
   { _id: false }
@@ -50,7 +50,7 @@ const WatchlistEntrySchema = new Schema<IWatchlistEntry>(
 const HistoryItemSchema = new Schema<IHistoryItem>(
   {
     id: { type: Number, required: true },
-    media_type: { type: String, enum: ["movie", "tv"], default: "movie" },
+    media_type: { type: String, enum: ["movie", "tv", "anime"], default: "movie" },
     progress: {
       event: {
         type: String,

@@ -24,7 +24,8 @@ export const updateHistorySchema = z.object({
       required_error: "progress is required",
     }).min(0, "progress must be non-negative").max(100, "progress cannot exceed 100"),
     id: z.union([z.string(), z.number()]).optional(),
-    mediaType: z.enum(["movie", "tv"]).default("movie"),
+    mediaType: z.enum(["movie", "tv", "anime"]).default("movie"),
+    audioTrack: z.enum(["sub", "dub"]).optional(),
     season: z.number().int().min(0).nullable().optional(),
     episode: z.number().int().min(0).nullable().optional(),
     timestamp: z.number().positive().default(() => Date.now()),
@@ -42,7 +43,7 @@ export const getHistoryItemSchema = z.object({
       .positive("media_id must be a positive integer"),
   }),
   query: z.object({
-    mediaType: z.enum(["movie", "tv"]).optional(),
+    mediaType: z.enum(["movie", "tv", "anime"]).optional(),
     season: z.coerce.number().int().min(0).optional(),
     episode: z.coerce.number().int().min(0).optional(),
   }),
@@ -52,14 +53,14 @@ export const getHistoryListSchema = z.object({
   query: z.object({
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(20),
-    mediaType: z.enum(["movie", "tv"]).optional(),
+    mediaType: z.enum(["movie", "tv", "anime"]).optional(),
   }),
 });
 
 export const getContinueWatchingSchema = z.object({
   query: z.object({
     limit: z.coerce.number().int().min(1).max(50).default(20),
-    mediaType: z.enum(["movie", "tv"]).optional(),
+    mediaType: z.enum(["movie", "tv", "anime"]).optional(),
   }),
 });
 
@@ -74,7 +75,7 @@ export const removeHistoryItemSchema = z.object({
       .positive("media_id must be a positive integer"),
   }),
   query: z.object({
-    mediaType: z.enum(["movie", "tv"]).optional(),
+    mediaType: z.enum(["movie", "tv", "anime"]).optional(),
   }),
 });
 

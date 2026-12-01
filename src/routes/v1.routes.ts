@@ -10,6 +10,7 @@ import genreRoutes from "../modules/genre/genre.routes.js";
 import historyRoutes from "../modules/history/history.routes.js";
 import collectionRoutes from "../modules/collection/collection.routes.js";
 import streamingRoutes from "../modules/streaming/streaming.routes.js";
+import animeRoutes from "../modules/anime/anime.routes.js";
 
 const v1Router = Router();
 
@@ -62,6 +63,10 @@ const routes: RouteDefinition[] = [
   {
     path: "/search",
     route: searchRoutes,
+  },
+  {
+    path: "/anime",
+    route: animeRoutes,
   },
 ];
 

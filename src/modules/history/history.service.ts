@@ -6,6 +6,7 @@ import {
   IEpisodePlaybackProgress,
 } from "../../models/user.model.js";
 import { tmdbAdapter, TMDBAdapter } from "../../adapters/tmdb.adapter.js";
+import { animeService } from "../anime/anime.service.js";
 import { sanitizeResponse } from "../../utils/sanitize.util.js";
 import { logger } from "../../config/logger.config.js";
 import {
@@ -26,7 +27,7 @@ const MAX_HISTORY_ITEMS = 100;
 
 function extractCompactMetadata(
   details: Record<string, unknown>,
-  mediaType: "movie" | "tv"
+  mediaType: "movie" | "tv" | "anime"
 ): Record<string, unknown> {
   const genres = Array.isArray(details.genres)
     ? (details.genres as Array<{ id?: number }>)
@@ -86,7 +87,7 @@ export class HistoryService {
   private matchesItem(
     item: { id: number; media_type?: string },
     mediaId: number,
-    mediaType?: "movie" | "tv"
+    mediaType?: "movie" | "tv" | "anime"
   ): boolean {
     if (Number(item.id) !== mediaId) return false;
     if (!mediaType) return true;
@@ -101,7 +102,7 @@ export class HistoryService {
     mediaId: number,
     input: UpdateHistoryInput
   ): Promise<HistoryActionResponse> {
-    const mediaType: "movie" | "tv" = input.mediaType || "movie";
+    const mediaType: "movie" | "tv" | "anime" = input.mediaType || "movie";
     const progress: IPlaybackProgress = {
       event: input.event,
       currentTime: input.currentTime,
@@ -179,25 +180,36 @@ export class HistoryService {
             "⚡ Updated watch progress in MongoDB"
           );
         } else {
-          const endpoint = mediaType === "tv" ? `/tv/${mediaId}` : `/movie/${mediaId}`;
-
-          logger.debug(
-            { mediaId, mediaType },
-            "📡 Fetching media metadata from TMDB for history entry"
-          );
           let compactMetadata: Record<string, unknown> = {};
           try {
-            const fetched = await this.adapter.get<Record<string, unknown>>(endpoint, {
-              language: "en-US",
-            });
-            compactMetadata = extractCompactMetadata(
-              sanitizeResponse(fetched),
-              mediaType
-            );
+            if (mediaType === "anime") {
+              const summary = await animeService.getSummary(mediaId);
+              if (summary) {
+                compactMetadata = {
+                  title: summary.title,
+                  imageUrl: summary.imageUrl,
+                  backdropUrl: summary.backdropUrl,
+                  vote_average: summary.rating ?? 0,
+                  year: summary.year,
+                  overview: summary.overview?.slice(0, 500),
+                  genres: summary.genres,
+                  episodes: summary.episodes ?? undefined,
+                };
+              }
+            } else {
+              const endpoint = mediaType === "tv" ? `/tv/${mediaId}` : `/movie/${mediaId}`;
+              const fetched = await this.adapter.get<Record<string, unknown>>(endpoint, {
+                language: "en-US",
+              });
+              compactMetadata = extractCompactMetadata(
+                sanitizeResponse(fetched),
+                mediaType
+              );
+            }
           } catch (fetchErr) {
             logger.warn(
               { fetchErr, mediaId },
-              "⚠️ Could not fetch full TMDB details, saving minimal history record"
+              "⚠️ Could not fetch full details, saving minimal history record"
             );
           }
 
@@ -380,7 +392,7 @@ export class HistoryService {
   async getContinueWatching(
     deviceToken: string,
     limit: number = 20,
-    mediaType?: "movie" | "tv"
+    mediaType?: "movie" | "tv" | "anime"
   ): Promise<HistoryListResponse> {
     let historyItems = await this.loadHistoryItems(deviceToken);
 
@@ -413,7 +425,7 @@ export class HistoryService {
   async removeFromHistory(
     deviceToken: string,
     mediaId: number,
-    mediaType?: "movie" | "tv"
+    mediaType?: "movie" | "tv" | "anime"
   ): Promise<HistoryActionResponse> {
     if (mongoose.connection.readyState === 1) {
       try {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const watchlistMediaTypeSchema = z.enum(["movie", "tv"]);
+export const watchlistMediaTypeSchema = z.enum(["movie", "tv", "anime"]);
 
 export const addWatchlistSchema = z.object({
   body: z.object({

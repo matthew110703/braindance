@@ -37,6 +37,7 @@ const envSchema = z.object({
       required_error: "API_KEY is required",
     })
     .min(8, "API_KEY must be at least 8 characters"),
+  ADMIN_API_KEY: z.string().min(8).optional(),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

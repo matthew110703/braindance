@@ -7,6 +7,7 @@ import {
   SearchMovieQuery,
   SearchTvQuery,
   SearchKeywordQuery,
+  SearchFederatedQuery,
 } from "./search.schema.js";
 
 export class SearchController {
@@ -70,6 +71,24 @@ export class SearchController {
           `Keyword search results for '${query.query}' retrieved successfully`
         )
       );
+  });
+
+  searchFederated = asyncHandler(async (req: Request, res: Response) => {
+    const query = req.query as unknown as SearchFederatedQuery;
+    const result = await this.service.searchFederated(query);
+    res.status(200).json({
+      success: true,
+      data: result.results,
+      page: result.page,
+      totalPages: result.totalPages,
+      totalResults: result.totalResults,
+      hasNextPage: result.hasNextPage,
+    });
+  });
+
+  getTrending = asyncHandler(async (_req: Request, res: Response) => {
+    const chips = await this.service.getTrendingQueries();
+    res.status(200).json({ success: true, data: chips });
   });
 }
 

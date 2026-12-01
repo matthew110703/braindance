@@ -275,18 +275,6 @@ async function fetchRawHtmlFollow(
   }
 }
 
-function fetchRawHtmlWithHeaders(
-  url: string,
-  headers: Record<string, string>
-): Promise<{ status: number; data: string }> {
-  return fetchRawHtmlHttps(url, headers);
-}
-
-/**
- * Datacenter IPs (Render/Vercel) often get Cloudflare 403 on embed.vidrift.net.
- * Google Translate fetches the page from Google's network and mirrors HTML that
- * still contains embedMeta / Orion URLs.
- */
 async function fetchViaTranslateRelay(embedUrl: string): Promise<{ status: number; data: string }> {
   const relayUrl =
     "https://translate.google.com/translate?sl=auto&tl=en&u=" +
@@ -299,40 +287,20 @@ async function fetchEmbedHtml(
   referer: string
 ): Promise<{ status: number; data: string; via: string }> {
   const iframeHeaders = { ...BROWSER_HEADERS, Referer: referer };
-  // 1) Direct (works from residential / unblocked egress)
   try {
-    const direct = await fetchRawHtmlWithHeaders(embedUrl, iframeHeaders);
-    if (direct.status === 200 && /embedMeta|\/api\/orion\//.test(direct.data)) {
+    const direct = await fetchRawHtmlHttps(embedUrl, iframeHeaders);
+    if (direct.status === 200 && (/embedMeta|\/api\/orion\//.test(direct.data) || direct.data.length > 1000)) {
       return { ...direct, via: "direct" };
     }
-    if (direct.status === 200 && direct.data.length > 1000) {
-      return { ...direct, via: "direct" };
+    const relayed = await fetchViaTranslateRelay(embedUrl);
+    if (relayed.status === 200 && /embedMeta|\/api\/orion\//.test(relayed.data)) {
+      return { ...relayed, via: "translate-relay" };
     }
-
-    // 2) Translate relay when Cloudflare blocks datacenter IPs (403/etc.)
-    if (direct.status !== 200) {
-      const relayed = await fetchViaTranslateRelay(embedUrl);
-      if (relayed.status === 200 && /embedMeta|\/api\/orion\//.test(relayed.data)) {
-        return { ...relayed, via: "translate-relay" };
-      }
-      return { ...direct, via: "direct" };
-    }
+    return { ...direct, via: "direct" };
   } catch {
-    // fall through to https.get / relay
+    const relayed = await fetchViaTranslateRelay(embedUrl);
+    return { ...relayed, via: "translate-relay" };
   }
-
-  // 3) Legacy https.get fallback, then relay
-  try {
-    const legacy = await fetchRawHtmlHttps(embedUrl, iframeHeaders);
-    if (legacy.status === 200 && /embedMeta|\/api\/orion\//.test(legacy.data)) {
-      return { ...legacy, via: "https.get" };
-    }
-  } catch {
-    // ignore
-  }
-
-  const relayed = await fetchViaTranslateRelay(embedUrl);
-  return { ...relayed, via: "translate-relay" };
 }
 
 export class VidriftDirectService {
