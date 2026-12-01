@@ -15,6 +15,7 @@ import { TMDBTvItem, TMDBPaginatedResponse } from "../discover/discover.types.js
 import { streamingService } from "../streaming/streaming.service.js";
 
 import { sanitizeResponse } from "../../utils/sanitize.util.js";
+import { withTieredCache } from "../../utils/tieredCache.util.js";
 
 export class TvService {
   constructor(private readonly adapter: TMDBAdapter = tmdbAdapter) {}
@@ -23,9 +24,15 @@ export class TvService {
    * Get a list of TV shows airing today
    */
   async getAiringToday(params: TvListQuery): Promise<TMDBTvListResponse> {
-    return this.adapter.get<TMDBTvListResponse>(
-      "/tv/airing_today",
-      params as Record<string, unknown>
+    const key = `tmdb:tv:airing_today:${params.page ?? 1}:${params.language ?? "en-US"}`;
+    return withTieredCache(
+      key,
+      () =>
+        this.adapter.get<TMDBTvListResponse>(
+          "/tv/airing_today",
+          params as Record<string, unknown>
+        ),
+      { ttlMs: 5 * 60 * 1000, persistL2: true }
     );
   }
 
@@ -33,9 +40,15 @@ export class TvService {
    * Get a list of TV shows that air in the next 7 days
    */
   async getOnTheAir(params: TvListQuery): Promise<TMDBTvListResponse> {
-    return this.adapter.get<TMDBTvListResponse>(
-      "/tv/on_the_air",
-      params as Record<string, unknown>
+    const key = `tmdb:tv:on_the_air:${params.page ?? 1}:${params.language ?? "en-US"}`;
+    return withTieredCache(
+      key,
+      () =>
+        this.adapter.get<TMDBTvListResponse>(
+          "/tv/on_the_air",
+          params as Record<string, unknown>
+        ),
+      { ttlMs: 5 * 60 * 1000, persistL2: true }
     );
   }
 
@@ -43,9 +56,15 @@ export class TvService {
    * Get a list of TV shows ordered by popularity
    */
   async getPopular(params: TvListQuery): Promise<TMDBTvListResponse> {
-    return this.adapter.get<TMDBTvListResponse>(
-      "/tv/popular",
-      params as Record<string, unknown>
+    const key = `tmdb:tv:popular:${params.page ?? 1}:${params.language ?? "en-US"}`;
+    return withTieredCache(
+      key,
+      () =>
+        this.adapter.get<TMDBTvListResponse>(
+          "/tv/popular",
+          params as Record<string, unknown>
+        ),
+      { ttlMs: 5 * 60 * 1000, persistL2: true }
     );
   }
 
@@ -53,9 +72,15 @@ export class TvService {
    * Get a list of TV shows ordered by rating
    */
   async getTopRated(params: TvListQuery): Promise<TMDBTvListResponse> {
-    return this.adapter.get<TMDBTvListResponse>(
-      "/tv/top_rated",
-      params as Record<string, unknown>
+    const key = `tmdb:tv:top_rated:${params.page ?? 1}:${params.language ?? "en-US"}`;
+    return withTieredCache(
+      key,
+      () =>
+        this.adapter.get<TMDBTvListResponse>(
+          "/tv/top_rated",
+          params as Record<string, unknown>
+        ),
+      { ttlMs: 10 * 60 * 1000, persistL2: true }
     );
   }
 
@@ -79,23 +104,30 @@ export class TvService {
         ).join(",")
       : "credits,external_ids";
 
-    const [data, servers] = await Promise.all([
-      this.adapter.get<TMDBTvDetails>(`/tv/${id}`, {
-        ...query,
-        append_to_response: appendList,
-      } as Record<string, unknown>),
-      streamingService.getAvailableServersForMedia({
-        type: "tv",
-        tmdbId: id,
-        season: 1,
-        episode: 1,
-      }),
-    ]);
+    const key = `tmdb:tv:detail:${id}:${query.language ?? "en-US"}:${appendList}`;
+    return withTieredCache(
+      key,
+      async () => {
+        const [data, servers] = await Promise.all([
+          this.adapter.get<TMDBTvDetails>(`/tv/${id}`, {
+            ...query,
+            append_to_response: appendList,
+          } as Record<string, unknown>),
+          streamingService.getAvailableServersForMedia({
+            type: "tv",
+            tmdbId: id,
+            season: 1,
+            episode: 1,
+          }),
+        ]);
 
-    const sanitized = sanitizeResponse(data) as unknown as TMDBTvDetailsSanitized;
-    sanitized.servers = servers;
+        const sanitized = sanitizeResponse(data) as unknown as TMDBTvDetailsSanitized;
+        sanitized.servers = servers;
 
-    return sanitized;
+        return sanitized;
+      },
+      { ttlMs: 15 * 60 * 1000, persistL2: true }
+    );
   }
 
   /**

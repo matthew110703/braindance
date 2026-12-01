@@ -78,7 +78,8 @@ export class SearchController {
     const result = await this.service.searchFederated(query);
     res.status(200).json({
       success: true,
-      data: result.results,
+      data: result,
+      results: result.results,
       page: result.page,
       totalPages: result.totalPages,
       totalResults: result.totalResults,

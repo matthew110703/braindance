@@ -21,7 +21,7 @@ export class AnimeController {
       sort: string;
     };
     const data = await animeService.discover(q);
-    res.status(200).json({ success: true, ...data });
+    res.status(200).json({ success: true, data, ...data });
   });
 
   getSchedule = asyncHandler(async (_req: Request, res: Response) => {

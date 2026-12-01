@@ -82,9 +82,18 @@ function computeTextMatch(query: string, title: string): number {
 
 function mapTmdbRawToFederatedCard(item: Record<string, unknown>, forcedType?: "movie" | "tv"): FederatedCard | null {
   const rawType = forcedType ?? (item.media_type as string | undefined);
-  if (rawType === "person") return null;
-  const isTv = rawType === "tv" || ("first_air_date" in item && !("title" in item));
+  if (rawType === "person" || rawType === "collection") return null;
+  if (!forcedType && rawType && rawType !== "movie" && rawType !== "tv") return null;
+  const isTv =
+    rawType === "tv" ||
+    (!rawType && "first_air_date" in item && !("title" in item));
+  const isMovie =
+    rawType === "movie" ||
+    (!rawType && !isTv && "title" in item);
+  if (!isTv && !isMovie) return null;
   const type: "movie" | "tv" = isTv ? "tv" : "movie";
+  const numId = Number(item.id);
+  if (!Number.isInteger(numId) || numId <= 0) return null;
   const title = String(isTv ? item.name ?? "" : item.title ?? "").trim();
   if (!title) return null;
 
@@ -99,7 +108,7 @@ function mapTmdbRawToFederatedCard(item: Record<string, unknown>, forcedType?: "
     .filter((g): g is string => Boolean(g));
 
   return {
-    id: Number(item.id),
+    id: numId,
     type,
     title,
     meta: isTv ? "TV Series" : "Movie",
@@ -162,7 +171,7 @@ export class SearchService {
           const anime = await animeService.search(query, page, 24);
           let items = anime.results.map((a, idx) => ({
             ...a,
-            _popularity: Math.max(10, 100 - idx * 3),
+            _popularity: anime.rawNodes[idx]?.popularity ?? Math.max(10, 100 - idx * 3),
           })) as FederatedCard[];
           items = this.applyFiltersAndSort(items, query, { year, genre, sort });
           return {

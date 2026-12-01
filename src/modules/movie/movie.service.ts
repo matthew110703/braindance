@@ -13,6 +13,7 @@ import { TMDBMovieItem, TMDBPaginatedResponse } from "../discover/discover.types
 import { streamingService } from "../streaming/streaming.service.js";
 
 import { sanitizeResponse } from "../../utils/sanitize.util.js";
+import { withTieredCache } from "../../utils/tieredCache.util.js";
 
 export class MovieService {
   constructor(private readonly adapter: TMDBAdapter = tmdbAdapter) {}
@@ -21,9 +22,15 @@ export class MovieService {
    * Get a list of movies that are currently in theatres
    */
   async getNowPlaying(params: MovieListQuery): Promise<TMDBMovieListResponse> {
-    return this.adapter.get<TMDBMovieListResponse>(
-      "/movie/now_playing",
-      params as Record<string, unknown>
+    const key = `tmdb:movie:now_playing:${params.page ?? 1}:${params.language ?? "en-US"}:${params.region ?? ""}`;
+    return withTieredCache(
+      key,
+      () =>
+        this.adapter.get<TMDBMovieListResponse>(
+          "/movie/now_playing",
+          params as Record<string, unknown>
+        ),
+      { ttlMs: 5 * 60 * 1000, persistL2: true }
     );
   }
 
@@ -31,9 +38,15 @@ export class MovieService {
    * Get a list of movies ordered by popularity
    */
   async getPopular(params: MovieListQuery): Promise<TMDBMovieListResponse> {
-    return this.adapter.get<TMDBMovieListResponse>(
-      "/movie/popular",
-      params as Record<string, unknown>
+    const key = `tmdb:movie:popular:${params.page ?? 1}:${params.language ?? "en-US"}:${params.region ?? ""}`;
+    return withTieredCache(
+      key,
+      () =>
+        this.adapter.get<TMDBMovieListResponse>(
+          "/movie/popular",
+          params as Record<string, unknown>
+        ),
+      { ttlMs: 5 * 60 * 1000, persistL2: true }
     );
   }
 
@@ -41,9 +54,15 @@ export class MovieService {
    * Get a list of movies ordered by rating
    */
   async getTopRated(params: MovieListQuery): Promise<TMDBMovieListResponse> {
-    return this.adapter.get<TMDBMovieListResponse>(
-      "/movie/top_rated",
-      params as Record<string, unknown>
+    const key = `tmdb:movie:top_rated:${params.page ?? 1}:${params.language ?? "en-US"}:${params.region ?? ""}`;
+    return withTieredCache(
+      key,
+      () =>
+        this.adapter.get<TMDBMovieListResponse>(
+          "/movie/top_rated",
+          params as Record<string, unknown>
+        ),
+      { ttlMs: 10 * 60 * 1000, persistL2: true }
     );
   }
 
@@ -51,9 +70,15 @@ export class MovieService {
    * Get a list of upcoming movies in theatres
    */
   async getUpcoming(params: MovieListQuery): Promise<TMDBMovieListResponse> {
-    return this.adapter.get<TMDBMovieListResponse>(
-      "/movie/upcoming",
-      params as Record<string, unknown>
+    const key = `tmdb:movie:upcoming:${params.page ?? 1}:${params.language ?? "en-US"}:${params.region ?? ""}`;
+    return withTieredCache(
+      key,
+      () =>
+        this.adapter.get<TMDBMovieListResponse>(
+          "/movie/upcoming",
+          params as Record<string, unknown>
+        ),
+      { ttlMs: 10 * 60 * 1000, persistL2: true }
     );
   }
 
@@ -76,21 +101,28 @@ export class MovieService {
         ).join(",")
       : "credits";
 
-    const [data, servers] = await Promise.all([
-      this.adapter.get<TMDBMovieDetails>(`/movie/${id}`, {
-        ...query,
-        append_to_response: appendList,
-      } as Record<string, unknown>),
-      streamingService.getAvailableServersForMedia({
-        type: "movie",
-        tmdbId: id,
-      }),
-    ]);
+    const key = `tmdb:movie:detail:${id}:${query.language ?? "en-US"}:${appendList}`;
+    return withTieredCache(
+      key,
+      async () => {
+        const [data, servers] = await Promise.all([
+          this.adapter.get<TMDBMovieDetails>(`/movie/${id}`, {
+            ...query,
+            append_to_response: appendList,
+          } as Record<string, unknown>),
+          streamingService.getAvailableServersForMedia({
+            type: "movie",
+            tmdbId: id,
+          }),
+        ]);
 
-    const sanitized = sanitizeResponse(data) as unknown as TMDBMovieDetailsSanitized;
-    sanitized.servers = servers;
+        const sanitized = sanitizeResponse(data) as unknown as TMDBMovieDetailsSanitized;
+        sanitized.servers = servers;
 
-    return sanitized;
+        return sanitized;
+      },
+      { ttlMs: 15 * 60 * 1000, persistL2: true }
+    );
   }
 
   /**
